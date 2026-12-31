@@ -54,6 +54,8 @@ All game settings are in `LicenseSettings.cs`. You do not need to touch the othe
 
 Steam must be running in every mode.
 
+In the online modes a pass works only on the PC that asked for it. After a new PC or a new system, the player needs to go online once. The game sends a scrambled code of the PC to your server for this. The server does not save it, but mention it in your privacy policy.
+
 ### Example: single player, no server
 
 ```csharp
@@ -197,6 +199,7 @@ You can change the other options now or later:
 * `BLOCK_BANNED`: `none` lets banned players play, `game` refuses players banned from your game, `vac` refuses VAC banned players, `all` refuses both.
 * `REQUESTS_PER_MINUTE`: limit for each IP address, for all games together.
 * `PASSES_PER_HOUR`: limit for each Steam account in each game. Raise it if `RecheckMinutes` is under 5.
+* `BAD_TICKETS_PER_HOUR`: after this many fake tickets, an IP address must wait up to an hour.
 * `STEAM_CALLS_PER_DAY`: stops before Steam's daily limit. Games with the same publisher key share it. Each check uses at least two calls.
 * `HOST` and `PORT`: where the server listens. Leave them as they are if you follow this guide.
 * `TRUSTED_PROXY`: only if your proxy runs on another machine.
@@ -217,7 +220,7 @@ This starts the server again after a crash or a reboot.
 
 1. Find where Node.js is with `which node`.
 2. Create a service file with `sudo nano /etc/systemd/system/steamlicense.service`.
-3. Paste this. Change `myname`, and change `/usr/bin/node` if step 1 showed another path.
+3. Paste this. Change `myname` in all three places, and change `/usr/bin/node` if step 1 showed another path.
 
 ```
 [Unit]
@@ -230,6 +233,11 @@ WorkingDirectory=/home/myname/license
 ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ReadWritePaths=/home/myname/.steamlicensing
 
 [Install]
 WantedBy=default.target
@@ -350,7 +358,7 @@ Here banned players are refused only in game 222222, and game 333333 uses anothe
 <a id="6"></a>
 ## 6. Multiplayer
 
-The host or game server can check every player who joins. This works in every mode and with any networking library. You send the ticket bytes yourself. `SendToHost` and `Kick` are your own code.
+The host or game server can check every player who joins. This works in every mode and with any networking library. You send the ticket bytes yourself. `SendToHost`, `Disconnect` and `Connection` come from your own networking code.
 
 ```csharp
 // Player
@@ -358,16 +366,26 @@ auth = new MultiplayerAuth();
 auth.GetTicket(hostSteamId, ticket => SendToHost(ticket));
 
 // Host, once at the start
+connections = new Dictionary<CSteamID, Connection>();
 auth = new MultiplayerAuth();
-auth.OnPlayerChecked += (player, isValid) => { if (!isValid) Kick(player); };
+auth.OnPlayerChecked += (player, isValid) =>
+{
+    if (!isValid && connections.TryGetValue(player, out Connection connection))
+        Disconnect(connection);
+};
 
-// Host, when a ticket arrives
-if (!auth.CheckPlayer(player, ticket)) Kick(player);
+// Host, when a ticket arrives from a connection
+if (auth.CheckPlayer(player, ticket))
+    connections[player] = sender;
+else
+    Disconnect(sender);
 ```
+
+**Important:** when `CheckPlayer` is false, disconnect the connection that sent the ticket. Never kick by Steam ID there, because anyone can claim to be another player.
 
 * The ticket can be null if Steam could not make one.
 * Let a player in only after `OnPlayerChecked` says true.
-* Call `PlayerLeft` when a player leaves, `Leave` when you leave, and `Dispose` when you are done.
+* Call `PlayerLeft` when a player who passed `CheckPlayer` leaves, `Leave` when you leave, and `Dispose` when you are done.
 * On a dedicated server use `new MultiplayerAuth(true)`. This is safer than a host on a player's PC.
 
 <a id="7"></a>
