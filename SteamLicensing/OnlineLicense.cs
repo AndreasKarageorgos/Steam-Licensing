@@ -1,7 +1,6 @@
 #if UNITY_STANDALONE
 using System;
 using System.Collections;
-using System.IO;
 using Steamworks;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -42,17 +41,6 @@ namespace SteamLicensing
         // True when the last try got an answer from the server.
         public static bool IsUpToDate { get; private set; }
 
-        static string SavePath
-        {
-            get { return Path.Combine(Application.persistentDataPath, "license.pass"); }
-        }
-
-        // A code for this PC. It is scrambled, so the server never sees the real one.
-        static string Device
-        {
-            get { return LicenseCrypto.HashText(LicenseSettings.GameAppId + "|" + SystemInfo.deviceUniqueIdentifier); }
-        }
-
         public static void Reset()
         {
             current = null;
@@ -76,7 +64,7 @@ namespace SteamLicensing
             string[] parts = current.pass.Split('|');
 
             // A pass from another PC does not count, so ask the server for a new one.
-            if (parts.Length != 5 || parts[4] != Device)
+            if (parts.Length != 5 || parts[4] != LicenseStore.Device)
                 return LicenseResult.NeedsInternet;
             if (parts[1] != LicenseSettings.GameAppId.ToString())
                 return LicenseResult.WrongGame;
@@ -98,12 +86,9 @@ namespace SteamLicensing
 
         public static void LoadSaved()
         {
-            if (LicenseSettings.Mode != LicenseMode.OnlineSometimes || !File.Exists(SavePath))
-                return;
-
-            string[] lines = File.ReadAllLines(SavePath);
-            if (lines.Length == 2)
-                current = new Answer { pass = lines[0], signature = lines[1] };
+            if (LicenseSettings.Mode == LicenseMode.OnlineSometimes &&
+                LicenseStore.Load(out string pass, out string signature))
+                current = new Answer { pass = pass, signature = signature };
         }
 
         public static IEnumerator Refresh()
@@ -136,7 +121,7 @@ namespace SteamLicensing
                     appId = LicenseSettings.GameAppId.ToString(),
                     ticket = ticket,
                     code = code,
-                    device = Device
+                    device = LicenseStore.Device
                 });
 
                 using (UnityWebRequest web = UnityWebRequest.Post(LicenseSettings.ServerUrl, json, "application/json"))
@@ -178,7 +163,7 @@ namespace SteamLicensing
                 isBanned = answer.banned;
                 IsUpToDate = true;
                 current = null;
-                File.Delete(SavePath);
+                LicenseStore.Delete();
                 return;
             }
 
@@ -194,7 +179,7 @@ namespace SteamLicensing
             IsUpToDate = true;
 
             if (LicenseSettings.Mode == LicenseMode.OnlineSometimes)
-                File.WriteAllLines(SavePath, new[] { answer.pass, answer.signature });
+                LicenseStore.Save(answer.pass, answer.signature);
         }
     }
 }

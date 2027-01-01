@@ -54,7 +54,7 @@ All game settings are in `LicenseSettings.cs`. You do not need to touch the othe
 
 Steam must be running in every mode.
 
-In the online modes a pass works only on the PC that asked for it. After a new PC or a new system, the player needs to go online once. The game sends a scrambled code of the PC to your server for this. The server does not save it, but mention it in your privacy policy.
+In the online modes a pass works only on the PC that asked for it. In `OnlineSometimes` the pass is saved on the PC in `license.pass`, encrypted with AES 256. The key is a new random key mixed with the hardware of that PC, so a copied file does not open anywhere else. After a new PC, processor, mainboard or system, the player needs to go online once. The game sends a scrambled code of the PC to your server for this. The server does not save it, but mention it in your privacy policy.
 
 ### Example: single player, no server
 
